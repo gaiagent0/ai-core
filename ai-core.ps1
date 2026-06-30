@@ -7,11 +7,11 @@
     Egyetlen entry point a következő szolgáltatásokhoz:
       - Ollama (Windows, port 11434)
       - GenieAPIService (NPU, runtime-detected port)
-      - Nexa SDK (Windows, port 18181)
+      - GenieX NPU (Windows, port 18181)
       - LiteLLM proxy (WSL, port 4000) — ez a "single front door" minden klienshez
 
 .PARAMETER Command
-    start | stop | status | restart | diagnose | setup | test | logs | nexa-pull | wsl-cleanup
+    start | stop | status | restart | diagnose | setup | test | logs | geniex-pull | wsl-cleanup
 
 .EXAMPLE
     .\ai-core.ps1 start                # mindent indít
@@ -20,13 +20,13 @@
     .\ai-core.ps1 diagnose             # részletes diagnosztika
     .\ai-core.ps1 test                 # inferencia smoke test
     .\ai-core.ps1 setup                # interaktív .env kitöltés
-    .\ai-core.ps1 nexa-pull <model>    # Nexa modell letöltése
+    .\ai-core.ps1 geniex-pull <model>    # GenieX modell letöltése
 #>
 
 [CmdletBinding()]
 param(
     [Parameter(Position=0)]
-    [ValidateSet('start','stop','status','restart','diagnose','setup','test','logs','nexa-pull','wsl-cleanup','help','')]
+    [ValidateSet('start','stop','status','restart','diagnose','setup','test','logs','geniex-pull','wsl-cleanup','help','')]
     [string]$Command = 'help',
 
     [Parameter(Position=1)]
@@ -51,13 +51,13 @@ if (Test-Path $EnvFile) { Import-DotEnv -Path $EnvFile | Out-Null }
 # ─── A négy szolgáltatás definíciója ───────────────────────────────────
 $ollamaDefaultPort  = if ($env:OLLAMA_PORT)  { [int]$env:OLLAMA_PORT }  else { 11434 }
 $genieDefaultPort   = if ($env:GENIE_PORT)   { [int]$env:GENIE_PORT }   else { 8912  }
-$nexaDefaultPort    = if ($env:NEXA_PORT)    { [int]$env:NEXA_PORT }    else { 18181 }
+$geniexDefaultPort    = if ($env:GENIEX_PORT)    { [int]$env:GENIEX_PORT }    else { 18181 }
 $litellmDefaultPort = if ($env:LITELLM_PORT) { [int]$env:LITELLM_PORT } else { 4000  }
 
 $Services = @(
     @{ Name = 'ollama';  Script = 'services\ollama.ps1';  Port = $ollamaDefaultPort  },
     @{ Name = 'genie';   Script = 'services\genie.ps1';   Port = $genieDefaultPort   },
-    @{ Name = 'nexa';    Script = 'services\nexa.ps1';    Port = $nexaDefaultPort    },
+    @{ Name = 'geniex';    Script = 'services\geniex.ps1';    Port = $geniexDefaultPort    },
     @{ Name = 'litellm'; Script = 'services\litellm.ps1'; Port = $litellmDefaultPort }
 )
 
@@ -81,7 +81,7 @@ function Cmd-Start {
     } else {
         # A litellm-et utoljára indítjuk, mert a Genie portot detektálja runtime-ban
         $Services | Sort-Object @{Expression = {
-            switch ($_.Name) { 'ollama' {1} 'genie' {2} 'nexa' {3} 'litellm' {4} default {99} }
+            switch ($_.Name) { 'ollama' {1} 'genie' {2} 'geniex' {3} 'litellm' {4} default {99} }
         }}
     }
 
@@ -104,7 +104,7 @@ function Cmd-Stop {
     } else {
         # Fordított sorrendben — litellm először
         $Services | Sort-Object @{Expression = {
-            switch ($_.Name) { 'litellm' {1} 'nexa' {2} 'genie' {3} 'ollama' {4} default {99} }
+            switch ($_.Name) { 'litellm' {1} 'geniex' {2} 'genie' {3} 'ollama' {4} default {99} }
         }}
     }
 
@@ -140,12 +140,12 @@ function Cmd-Status {
     Write-Host ''
     Write-Host 'Modell könyvtárak:'
     $ollamaPath = if ($env:OLLAMA_MODELS)   { $env:OLLAMA_MODELS }   else { 'E:\models\ollama' }
-    $nexaPath   = if ($env:NEXA_DATADIR)    { $env:NEXA_DATADIR }
-                  elseif ($env:NEXA_MODELS_DIR) { $env:NEXA_MODELS_DIR }
-                  else { 'E:\models-nexa' }
+    $geniexPath   = if ($env:GENIEX_DATADIR)    { $env:GENIEX_DATADIR }
+                  elseif ($env:GENIEX_MODELS_DIR) { $env:GENIEX_MODELS_DIR }
+                  else { 'E:\models-geniex' }
     $modelDirs = @(
         @{ Path = $ollamaPath; Tag = 'ollama'     },
-        @{ Path = $nexaPath;   Tag = 'nexa'       },
+        @{ Path = $geniexPath;   Tag = 'geniex'       },
         @{ Path = 'E:\models\genie'; Tag = 'genie (QNN bundles)' }
     )
     foreach ($pair in $modelDirs) {
@@ -187,7 +187,7 @@ function Cmd-Diagnose {
     # 3. Folyamatok és tényleges portjaik
     Write-Host ''
     Write-Host '── Folyamatok és LISTENING portjaik ──'
-    foreach ($pname in @('ollama','GenieAPIService','nexa','python')) {
+    foreach ($pname in @('ollama','GenieAPIService','geniex','python')) {
         $procs = Get-Process -Name $pname -ErrorAction SilentlyContinue
         foreach ($p in $procs) {
             $ports = @(Get-ProcessListenPorts -ProcessId $p.Id)
@@ -297,8 +297,8 @@ function Cmd-Setup {
         @{ K='OPENROUTER_API_KEY';   Hint='OpenRouter (opcionális)' },
         @{ K='LITELLM_MASTER_KEY';   Hint='LiteLLM master key (default: sk-local-vivo2)'; Default='sk-local-vivo2' },
         @{ K='OLLAMA_DEFAULT_MODEL'; Hint='Ollama default modell'; Default='qwen2.5:7b' },
-        @{ K='NEXA_DATADIR';         Hint='Nexa modell könyvtár (NEXA_DATADIR env)'; Default='E:\models-nexa' },
-        @{ K='NEXA_DEFAULT_MODEL';   Hint='Nexa LLM modell. Tesztelt: qwen3-4B-npu, NexaAI/Ministral-3-3B-turbo-npu. Üres = nem indítja. NE adj meg ASR/TTS-t (parakeet/whisper/piper) — az nem chat endpoint!' }
+        @{ K='GENIEX_DATADIR';         Hint='GenieX modell könyvtár (GENIEX_DATADIR env)'; Default='E:\models-geniex' },
+        @{ K='GENIEX_DEFAULT_MODEL';   Hint='GenieX LLM modell. Tesztelt: qwen3-4B-npu, GenieXAI/Ministral-3-3B-turbo-npu. Üres = nem indítja. NE adj meg ASR/TTS-t (parakeet/whisper/piper) — az nem chat endpoint!' }
     )
 
     $newValues = @{}
@@ -313,12 +313,12 @@ function Cmd-Setup {
         $val = Read-Host -Prompt $promptText
         if ([string]::IsNullOrWhiteSpace($val)) { $val = $defaultVal }
 
-        # Nexa modell típus ellenőrzés — ASR/TTS modellek nem alkalmasak chat-re
-        if ($k -eq 'NEXA_DEFAULT_MODEL' -and $val) {
+        # GenieX modell típus ellenőrzés — ASR/TTS modellek nem alkalmasak chat-re
+        if ($k -eq 'GENIEX_DEFAULT_MODEL' -and $val) {
             $asrPatterns = @('parakeet','whisper','wav2vec','piper','f5-tts','xtts','bark','tortoise')
             $matched = $asrPatterns | Where-Object { $val -match $_ }
             if ($matched) {
-                Write-Warn "  '$val' egy ASR/TTS modell, nem LLM — a 'nexa serve' OpenAI chat endpoint-ja nem fog működni vele."
+                Write-Warn "  '$val' egy ASR/TTS modell, nem LLM — a 'geniex serve' OpenAI chat endpoint-ja nem fog működni vele."
                 Write-Warn "  Javasolt LLM-ek: Llama-3.2-3B-Instruct-NPU, Phi-3.5-mini-instruct-NPU, Qwen2.5-3B-Instruct-NPU"
                 $confirm = Read-Host -Prompt "Mégis ezt írom be? (y/N)"
                 if ($confirm -notmatch '^[yYiI]') { $val = '' }
@@ -388,7 +388,7 @@ function Cmd-Test {
     }
 
     Write-Info "POST http://localhost:$litePort/v1/chat/completions"
-    Write-Info "Modell: default (fallback: genie-npu -> nexa-local -> ollama-qwen -> groq -> gemini)"
+    Write-Info "Modell: default (fallback: genie-npu -> geniex-local -> ollama-qwen -> groq -> gemini)"
 
     try {
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
@@ -424,23 +424,23 @@ function Cmd-Logs {
         Get-Content "$env:TEMP\ai-core-genie.err.log" -Tail 30
     } else { Write-Host '(nincs log)' -ForegroundColor DarkGray }
     Write-Host ''
-    Write-Step 'Nexa stderr (utolsó 30 sor)'
-    if (Test-Path "$env:TEMP\ai-core-nexa.err.log") {
-        Get-Content "$env:TEMP\ai-core-nexa.err.log" -Tail 30
+    Write-Step 'GenieX stderr (utolsó 30 sor)'
+    if (Test-Path "$env:TEMP\ai-core-geniex.err.log") {
+        Get-Content "$env:TEMP\ai-core-geniex.err.log" -Tail 30
     } else { Write-Host '(nincs log)' -ForegroundColor DarkGray }
 }
 
-# ─── nexa-pull ─────────────────────────────────────────────────────────
-function Cmd-NexaPull {
+# ─── geniex-pull ─────────────────────────────────────────────────────────
+function Cmd-GenieXPull {
     param([string]$Model)
-    if (-not $Model) { Write-Err 'Használat: .\ai-core.ps1 nexa-pull <model>'; return }
-    & "$RootDir\services\nexa.ps1" pull $Model
+    if (-not $Model) { Write-Err 'Használat: .\ai-core.ps1 geniex-pull <model>'; return }
+    & "$RootDir\services\geniex.ps1" pull $Model
 }
 
 # ─── wsl-cleanup ───────────────────────────────────────────────────────
 function Cmd-WslCleanup {
-    Write-Step 'WSL Nexa takarítás'
-    $wslScript = ConvertTo-WslPath -WindowsPath "$RootDir\wsl\cleanup-wsl-nexa.sh"
+    Write-Step 'WSL GenieX takarítás'
+    $wslScript = ConvertTo-WslPath -WindowsPath "$RootDir\wsl\cleanup-wsl-geniex.sh"
     & wsl -e bash $wslScript
 }
 
@@ -459,7 +459,7 @@ switch ($Command) {
     'setup'        { Cmd-Setup }
     'test'         { Cmd-Test }
     'logs'         { Cmd-Logs }
-    'nexa-pull'    { Cmd-NexaPull -Model $Target }
+    'geniex-pull'    { Cmd-GenieXPull -Model $Target }
     'wsl-cleanup'  { Cmd-WslCleanup }
     default        { Cmd-Help }
 }
