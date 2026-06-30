@@ -37,3 +37,4 @@ Thumbs.db
 *.bin
 *.gguf
 *.safetensors
+*.bak
