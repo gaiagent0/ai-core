@@ -1,0 +1,98 @@
+# config/litellm.yaml
+# LiteLLM proxy konfiguráció — vivo2 (Snapdragon X Elite)
+#
+# A WSL2-ből indított litellm process ezt a fájlt envsubst-on engedi át,
+# így a __WIN_HOST__, __GENIE_PORT__, __NEXA_PORT__, __OLLAMA_PORT__
+# placeholder-ek behelyettesítődnek a tényleges értékekkel.
+#
+# Stratégia: a 'default' route a működő Nexa NPU-ra mutat KÖZVETLENÜL.
+# Nem fallback-en keresztül — connection error helyett model name 404
+# is azonnal továbbjusson a chain-en.
+
+model_list:
+
+  # ─── Lokális, NPU-gyorsított ────────────────────────────────────
+  # A Nexa modell neve az aktív Nexa serve által szolgáltatott /v1/models[].id
+  # értéke — a NexaAI/ org prefix KÖTELEZŐ, mert a CLI így listázza:
+  #   curl http://127.0.0.1:18181/v1/models -> "NexaAI/qwen3-4B-npu"
+  - model_name: nexa-local
+    litellm_params:
+      model: openai/NexaAI/qwen3-4B-npu
+      api_base: http://__WIN_HOST__:__NEXA_PORT__/v1
+      api_key: dummy
+      timeout: 30
+
+  - model_name: genie-npu
+    litellm_params:
+      model: openai/llama3.1-8b
+      api_base: http://__WIN_HOST__:__GENIE_PORT__/v1
+      api_key: dummy
+      timeout: 30
+
+  # ─── Lokális CPU/GPU ────────────────────────────────────────────
+  - model_name: ollama-qwen
+    litellm_params:
+      model: ollama_chat/qwen2.5:7b
+      api_base: http://__WIN_HOST__:__OLLAMA_PORT__
+      timeout: 60
+
+  - model_name: gemma4:e4b
+    litellm_params:
+      model: ollama_chat/gemma4:e4b
+      api_base: http://__WIN_HOST__:__OLLAMA_PORT__
+      timeout: 120
+
+  - model_name: qwen2.5:7b
+    litellm_params:
+      model: ollama_chat/qwen2.5:7b
+      api_base: http://__WIN_HOST__:__OLLAMA_PORT__
+      timeout: 60
+
+  # ─── Cloud fallback ─────────────────────────────────────────────
+  - model_name: groq-llama
+    litellm_params:
+      model: groq/llama-3.3-70b-versatile
+      api_key: os.environ/GROQ_API_KEY
+      timeout: 30
+
+  - model_name: gemini-flash
+    litellm_params:
+      model: gemini/gemini-2.0-flash
+      api_key: os.environ/GEMINI_API_KEY
+      timeout: 30
+
+  - model_name: openrouter-fallback
+    litellm_params:
+      model: openrouter/meta-llama/llama-3.3-70b-instruct
+      api_key: os.environ/OPENROUTER_API_KEY
+      timeout: 30
+
+  # ─── Default route — ezt hívja a kliens ─────────────────────────
+  # Közvetlenül a Nexa NPU-ra mutat (jelenleg működő, ~2-3 sec response).
+  - model_name: default
+    litellm_params:
+      model: openai/NexaAI/qwen3-4B-npu
+      api_base: http://__WIN_HOST__:__NEXA_PORT__/v1
+      api_key: dummy
+      timeout: 30
+
+router_settings:
+  routing_strategy: simple-shuffle
+  num_retries: 1
+  timeout: 60
+  fallbacks:
+    - default:        [nexa-local, ollama-qwen, groq-llama, gemini-flash, openrouter-fallback, genie-npu]
+    - nexa-local:     [ollama-qwen, groq-llama, gemini-flash, genie-npu]
+    - genie-npu:      [nexa-local, ollama-qwen, groq-llama, gemini-flash]
+    - ollama-qwen:    [groq-llama, gemini-flash, openrouter-fallback]
+    - groq-llama:     [gemini-flash, openrouter-fallback]
+    - gemini-flash:   [groq-llama, openrouter-fallback]
+
+litellm_settings:
+  drop_params: true
+  set_verbose: false
+  telemetry: false
+  request_timeout: 60
+
+general_settings:
+  master_key: sk-local-vivo2

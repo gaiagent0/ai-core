@@ -1,0 +1,1 @@
+"""Agent Hub: discovery, routing, and A2A coordination."""

@@ -1,0 +1,25 @@
+services:
+  geniex:
+    name: GenieX NPU
+    type: inference
+    port: 18181
+  genie:
+    name: Genie C++ API
+    type: inference
+    port: 8912
+  foundry:
+    name: Foundry Local NPU
+    type: inference
+    port: 5272
+  ollama:
+    name: Ollama
+    type: inference
+    port: 11434
+  litellm:
+    name: LiteLLM Proxy
+    type: gateway
+    port: 4000
+  llamacpp:
+    name: llama.cpp
+    type: inference
+    port: 8080

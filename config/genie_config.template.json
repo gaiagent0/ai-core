@@ -1,0 +1,59 @@
+{
+  "_comment": "GenieAPIService config template a vivo2-höz. A 'C:/AI/...' path-okat alakítsd a tényleges bundle struktúra szerint. A bundle kicsomagolása után tipikusan ezeket a fájlokat találod: tokenizer.json, htp_backend_ext_config.json, contextN.bin (1-3 darab).",
+  "_doc": "https://github.com/quic/ai-hub-apps/tree/main/tutorials/llm_on_genie",
+
+  "dialog": {
+    "version": 1,
+    "type": "basic",
+    "context": {
+      "version": 1,
+      "size": 4096,
+      "n-vocab": 128256,
+      "bos-token": 128000,
+      "eos-token": 128001
+    },
+    "sampler": {
+      "version": 1,
+      "seed": 42,
+      "temp": 0.8,
+      "top-k": 40,
+      "top-p": 0.95
+    },
+    "tokenizer": {
+      "version": 1,
+      "path": "C:/AI/apps/GenieAPIService_cpp/models/llama3.1-8b/tokenizer.json"
+    },
+    "engine": {
+      "version": 1,
+      "n-threads": 4,
+      "backend": {
+        "version": 1,
+        "type": "QnnHtp",
+        "QnnHtp": {
+          "version": 1,
+          "use-mmap": true,
+          "spill-fill-bufsize": 0,
+          "mmap-budget": 0,
+          "poll": true,
+          "pos-id-dim": 64,
+          "cpu-mask": "0xe0",
+          "kv-dim": 128,
+          "allow-async-init": false
+        },
+        "extensions": "C:/AI/apps/GenieAPIService_cpp/models/llama3.1-8b/htp_backend_ext_config.json"
+      },
+      "model": {
+        "version": 1,
+        "type": "binary",
+        "binary": {
+          "version": 1,
+          "ctx-bins": [
+            "C:/AI/apps/GenieAPIService_cpp/models/llama3.1-8b/llama3_1_8b_v1_part_1_of_3.bin",
+            "C:/AI/apps/GenieAPIService_cpp/models/llama3.1-8b/llama3_1_8b_v1_part_2_of_3.bin",
+            "C:/AI/apps/GenieAPIService_cpp/models/llama3.1-8b/llama3_1_8b_v1_part_3_of_3.bin"
+          ]
+        }
+      }
+    }
+  }
+}

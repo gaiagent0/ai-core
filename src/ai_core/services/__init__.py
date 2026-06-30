@@ -1,0 +1,1 @@
+"""Service layer for local AI inference backends."""

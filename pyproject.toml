@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=64.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-core"
+version = "2.0.0"
+description = "MCP Server + Agent Hub"
+requires-python = ">=3.12"
+dependencies = ["fastmcp>=0.6.0","fastapi>=0.115.0","uvicorn[standard]>=0.34.0","pyyaml>=6.0","python-dotenv>=1.0","httpx>=0.27.0","psutil>=5.9.0","mcp>=1.0.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["ai_core*"]
