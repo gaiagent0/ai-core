@@ -1,148 +1,129 @@
-# ai-core MCP Server & Agent Hub Architecture
+# ai-core Architecture
 
 ## Overview
 
-A központi AI orchestration réteg a Snapdragon X Elite (vivo2) gépen. Felváltja a régi PowerShell-alapú orchestratort egy modern, **FastMCP-alapú Python MCP Server + Agent Hub** architektúrával.
+**ai-core v2.0.0** is a unified AI orchestration layer for the Snapdragon X Elite (vivo2) homelab.
+It provides a FastMCP-based MCP Server and Agent Hub for managing local LLM inference,
+service discovery, and Agent-to-Agent (A2A) coordination.
 
-## Core Principles
-
-1. **NPU-first, cloud-fallback** — minden inference kérés először a helyi NPU-t próbálja (GenieX), majd CPU (Ollama), végül cloud (LiteLLM routing)
-2. **MCP-native** — minden szolgáltatás MCP toolokon/resource-ökön keresztül érhető el
-3. **Dynamic discovery** — a rendszer automatikusan felderíti a futó inference backendeket
-4. **A2A coordination** — Agent-to-Agent kommunikáció más MCP szerverekkel (mem0, searxng, orchestrator, vivo-embed)
-5. **Windows ARM64 + WSL2** — kihasználja a Snapdragon X Elite NPU-t Windows alatt
+---
 
 ## Architecture Diagram
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                        ai-core MCP Server                            │
-│  ┌─────────────────┐  ┌────────────────────┐  ┌──────────────────┐  │
-│  │   FastMCP API    │  │     Agent Hub       │  │   FastAPI REST   │  │
-│  │   @tool          │  │   • discovery       │  │   /api/*         │  │
-│  │   @resource      │  │   • smart router    │  │   /ws/*          │  │
-│  │   @prompt        │  │   • A2A coord       │  │   health/metrics │  │
-│  └────────┬─────────┘  └──────────┬──────────┘  └────────┬─────────┘  │
-│           │                       │                       │           │
-│           ▼                       ▼                       ▼           │
-│  ┌──────────────────────────────────────────────────────────────┐    │
-│  │                    Service Layer                              │    │
-│  │  ┌────────┐ ┌────────┐ ┌────────┐ ┌─────────┐ ┌──────────┐  │    │
-│  │  │ GenieX │ │ Genie  │ │ Ollama │ │ Foundry │ │ llama.cpp│  │    │
-│  │  │ (NPU)  │ │(C++ NPU)│ │ (CPU)  │ │(NPU SDK)│ │ (CPU)   │  │    │
-│  │  └────┬───┘ └───┬────┘ └───┬────┘ └────┬────┘ └────┬─────┘  │    │
-│  │       │         │          │           │           │         │    │
-│  │       ▼         ▼          ▼           ▼           ▼         │    │
-│  │  ┌──────────────────────────────────────────────────────┐    │    │
-│  │  │           LiteLLM Proxy (WSL2)                        │    │    │
-│  │  │   NPU → Ollama → Groq → Gemini → OpenRouter           │    │    │
-│  │  └──────────────────────────────────────────────────────┘    │    │
-│  └──────────────────────────────────────────────────────────────┘    │
-│           │                                                          │
-│           ▼                                                          │
-│  ┌──────────────────────────────────────────────────────────────┐    │
-│  │         MCP Client Connections (A2A Agent Hub)                │    │
-│  │  ┌──────────┐ ┌───────────┐ ┌────────────┐ ┌────────────┐  │    │
-│  │  │ mem0-mcp │ │searxng-mcp│ │orchestrator│ │ vivo-embed │  │    │
-│  │  │ (memory) │ │ (search)  │ │ (Proxmox)  │ │ (RAG)      │  │    │
-│  │  └──────────┘ └───────────┘ └────────────┘ └────────────┘  │    │
-│  └──────────────────────────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│                    ai-core v2.0.0 MCP Server                   │
+│                                                            │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  │
+│  │  FastMCP  │  │  Agent   │  │ Service  │  │ Inference │  │
+│  │   API     │  │   Hub    │  │ Registry │  │  Router   │  │
+│  │  (MCP)    │  │  (A2A)   │  │          │  │           │  │
+│  └────┬─────┘  └────┬─────┘  └────┬─────┘  └────┬──────┘  │
+│       │             │             │             │          │
+│       └─────────────┴─────────────┴─────────────┘          │
+│                          │                                  │
+│              ┌───────────┴───────────┐                      │
+│              │    FastAPI REST (:5757)│                      │
+│              │   (Control Center v6) │                      │
+│              └───────────────────────┘                      │
+└──────────────────────────────────────────────────────────────┘
+         │                    │                    │
+    ┌────┴────┐         ┌────┴────┐         ┌────┴────┐
+    │ Windows  │         │  WSL2   │         │ Proxmox │
+    │  Native  │         │  Docker │         │ Remote  │
+    └──────────┘         └─────────┘         └─────────┘
 ```
 
-## Service Inventory
+---
 
-| Service | Type | Port | Protocol | Location | NPU? |
-|---------|------|------|----------|----------|------|
-| **GenieX** | NPU Inference | 18181 | HTTP REST | Windows | ✅ |
-| **GenieAPIService** | C++ Genie API | 8912 | HTTP REST | Windows | ✅ |
-| **Foundry Local** | Azure AI Foundry SDK | 5272 | HTTP REST | Windows | ✅ |
-| **Ollama** | CPU Inference | 11434 | HTTP REST | Windows | ❌ |
-| **llama.cpp** | CPU Inference (MTP) | 8080 | HTTP REST | Windows | ❌ |
-| **LiteLLM** | AI Proxy/Gateway | 4000 | OpenAI API | WSL2 | → routing |
+## Service Inventory (2026-07-01)
 
-## MCP Server Endpoints
+| Service | Port | Type | Status | Location | Notes |
+|---------|------|------|--------|----------|-------|
+| **GenieX** | 18181 | inference | ✅ active | Windows native | NPU: Qwen3-4B, v0.3.13 |
+| **Ollama** | 11434 | inference | ✅ active | Windows native | CPU: qwen3, gemma4, bge-m3 |
+| **LiteLLM** | 4001 | gateway | ✅ active | WSL2 Docker | LLM proxy, PostgreSQL backend |
+| **Foundry** | 5272 | inference | ⛔ inactive | Windows native | Python bridge, SDK 1.2.3, rarely used |
+| **llama.cpp** | 8080 | inference | ⛔ inactive | Windows native | CPU: Qwen3-8B, MTP models |
 
-### Tools (`@tool`)
-| Tool | Description |
-|------|-------------|
-| `service_list` | List all discovered services and their status |
-| `service_status` | Get detailed status of a specific service |
-| `service_start` | Start a service by name |
-| `service_stop` | Stop a service by name |
-| `service_restart` | Restart a service |
-| `infer` | Send inference request with smart routing |
-| `infer_direct` | Send inference to a specific backend |
-| `discover_providers` | Force re-discovery of available providers |
-| `agent_query` | Query connected MCP agent (mem0, searxng, etc.) |
+**Removed (2026-07-01 cleanup):**
+- GenieAPIService (:8912) — replaced by GenieX
+- Bifrost (:4002) — removed 2026-06-21
+- venv-foudry — x64 emulated, NPU inaccessible
 
-### Resources (`@resource`)
-| Resource | Description |
-|----------|-------------|
-| `service://{name}/status` | Service status and metrics |
-| `service://{name}/logs` | Recent log output |
-| `service://{name}/config` | Service configuration |
-| `system://metrics` | System resource metrics |
-| `system://providers` | All discovered providers |
-
-### Prompts (`@prompt`)
-| Prompt | Description |
-|--------|-------------|
-| `system-status` | Complete system status report |
-| `inference-plan` | Smart inference routing plan for a model/task |
+---
 
 ## Agent Hub (A2A)
 
-The Agent Hub provides a unified interface to multiple MCP servers:
+The Agent Hub connects to external MCP servers for specialized capabilities:
 
-```
-ai-core Agent Hub → mem0-mcp (memory/context)
-                 → searxng-mcp (web search)
-                 → orchestrator-mcp (Proxmox orchestration)
-                 → vivo-embed (Hungarian RAG/embedding)
-```
+| Agent | MCP Server | Purpose |
+|-------|------------|---------|
+| **mem0** | mem0-mcp (CT305:8008) | Memory management |
+| **searxng** | searxng-mcp (CT305:8080) | Web search |
+| **orchestrator** | proxmox-mcp (CT150:8011) | Proxmox orchestration |
+| **vivo-embed** | rag-mcp (WSL2:7272) | RAG / embeddings |
+
+---
+
+## Control Center Integration
+
+The Control Center (FastAPI, port 5757) provides 4 ai-core integration endpoints:
+
+| Endpoint | Purpose |
+|----------|---------|
+| `/api/ai-core/status` | Service registry status with graceful fallback |
+| `/api/ai-core/infer` | Proxy inference through ai-core router |
+| `/api/ai-core/agents` | List connected MCP agents |
+| `/api/ai-core/routing-plan` | Get inference routing plan (NPU→CPU→Cloud) |
+
+---
 
 ## Smart Inference Routing
 
 ```
-User Request
-    │
-    ▼
-┌─────────────────────────┐
-│  Capability Assessment   │
-│  - Model requirements    │
-│  - Speed vs quality      │
-│  - NPU compatibility     │
-└──────────┬──────────────┘
-           │
-    ┌──────┴──────┐
-    ▼             ▼
-NPU Available?   CPU/Cloud
-    │
-    ├── GenieX (Qwen3-4B-NPU)  ← fastest, lowest power
-    ├── Foundry (Qwen2.5-7B)   ← higher quality NPU
-    ├── Genie (Llama3.1-8B)    ← highest quality NPU
-    │
-    └── fallback → Ollama → LiteLLM → Groq/Gemini
+Request → GenieX (NPU) ──OK──→ Response
+              │
+              └──Fallback──→ Ollama (CPU) ──OK──→ Response
+                                  │
+                                  └──Fallback──→ LiteLLM (Cloud) → Response
 ```
 
-## Technology Stack
+1. **NPU Tier** (priority 10): GenieX (fastest, no tool-calling)
+2. **CPU Tier** (priority 20): Ollama, llama.cpp (tool-calling ✅)
+3. **Gateway Tier** (priority 30): LiteLLM → OpenRouter (cloud fallback)
 
-| Component | Technology | Version |
-|-----------|-----------|---------|
-| MCP Server | FastMCP | ≥0.6 |
-| REST API | FastAPI + uvicorn | ≥0.110 |
-| Config | PyYAML | ≥6.0 |
-| HTTP Client | httpx | ≥0.27 |
-| Process | psutil | ≥5.9 |
-| Async | asyncio | stdlib |
-| MCP Client | mcp (Python SDK) | ≥1.0 |
+---
 
-## Migration Path
+## Docker Stack (WSL2)
 
-1. ✅ Python csomag struktúra létrehozása
-2. ✅ Szolgáltatás réteg implementálása (GenieX, Genie, Ollama, Foundry, LiteLLM, llama.cpp)
-3. ✅ MCP Server + Agent Hub implementáció
-4. ✅ Dinamikus discovery és routing
-5. ⬜ Integráció a meglévő control-center frontenddel
-6. ⬜ Legacy PowerShell orchestrator kivezetése
+A unified docker-compose.yml manages all WSL2 services:
+
+| Service | Port | Image |
+|---------|------|-------|
+| LiteLLM | 4001 | ghcr.io/berriai/litellm:main-stable |
+| Open WebUI | 8091 | ghcr.io/open-webui/open-webui:v0.9.6 |
+| LibreChat | 3080 | librechat/librechat:latest |
+| MongoDB | — | mongo:7 |
+| Meilisearch | — | getmeili/meilisearch:v1.12 |
+
+Network: `wsl2_default` (external)
+Location: `~/ai-platform-os/infra/wsl2/docker-compose.yml`
+
+---
+
+## Key Design Decisions
+
+1. **NPU-first**: local inference prioritized, cloud as last resort
+2. **MCP-native**: all tools/resources/prompts via Model Context Protocol
+3. **Graceful fallback**: if ai-core not installed, Control Center works without it
+4. **Dynamic discovery**: services auto-detected via port scanning
+5. **Single unified compose**: all WSL2 Docker services in one file (merged 2026-07-01)
+
+---
+
+## Repository
+
+- GitHub: https://github.com/gaiagent0/ai-core
+- Changelog: git log
+- Issue tracker: GitHub Issues

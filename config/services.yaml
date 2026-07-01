@@ -3,23 +3,34 @@ services:
     name: GenieX NPU
     type: inference
     port: 18181
-  genie:
-    name: Genie C++ API
-    type: inference
-    port: 8912
-  foundry:
-    name: Foundry Local NPU
-    type: inference
-    port: 5272
+    status: active
+    description: Qualcomm GenieX v0.3.2 - NPU inference (Qwen3-4B)
+    docs: https://geniex.aihub.qualcomm.com
   ollama:
     name: Ollama
     type: inference
     port: 11434
+    status: active
+    description: Local LLM runtime - qwen3, gemma4, bge-m3
+    docs: https://ollama.ai
   litellm:
     name: LiteLLM Proxy
     type: gateway
     port: 4000
+    status: active
+    description: LLM gateway - WSL2 Docker, PostgreSQL backend
+    docs: https://docs.litellm.ai
+  foundry:
+    name: Foundry Local NPU
+    type: inference
+    port: 5272
+    status: inactive
+    description: Python NPU bridge - SDK 1.2.3, rarely used
+    docs: C:/AI/apps/Foundry/FOUNDRY.md
   llamacpp:
     name: llama.cpp
     type: inference
     port: 8080
+    status: inactive
+    description: CPU inference - Qwen3-8B, MTP models
+    docs: C:/AI/apps/llama-cpp
