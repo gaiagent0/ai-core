@@ -2,34 +2,35 @@
 # LiteLLM proxy konfiguráció — vivo2 (Snapdragon X Elite)
 #
 # A WSL2-ből indított litellm process ezt a fájlt envsubst-on engedi át,
-# így a __WIN_HOST__, __GENIE_PORT__, __NEXA_PORT__, __OLLAMA_PORT__
+# így a __WIN_HOST__, __GENIE_PORT__, __OLLAMA_PORT__
 # placeholder-ek behelyettesítődnek a tényleges értékekkel.
 #
-# Stratégia: a 'default' route a működő Nexa NPU-ra mutat KÖZVETLENÜL.
+# Stratégia: a 'default' route a működő GenieX NPU-ra mutat KÖZVETLENÜL.
 # Nem fallback-en keresztül — connection error helyett model name 404
 # is azonnal továbbjusson a chain-en.
+#
+# GenieX migráció (2026-08): NexaAI :18181 → GenieX :18181 (Qwen3-4B-Instruct)
+# A NexaAI org prefix ELTÁVOLÍTVA — GenieX nem használja a "NexaAI/" prefixet.
 
 model_list:
 
-  # ─── Lokális, NPU-gyorsított ────────────────────────────────────
-  # A Nexa modell neve az aktív Nexa serve által szolgáltatott /v1/models[].id
-  # értéke — a NexaAI/ org prefix KÖTELEZŐ, mert a CLI így listázza:
-  #   curl http://127.0.0.1:18181/v1/models -> "NexaAI/qwen3-4B-npu"
-  - model_name: nexa-local
+  # ─── Lokális, NPU-gyorsított (GenieX) ──────────────────────────
+  # GenieX Qwen33-4B-Instruct a :18181-en fut (Qualcomm AI Engine Direct)
+  - model_name: geniex-local
     litellm_params:
-      model: openai/NexaAI/qwen3-4B-npu
-      api_base: http://__WIN_HOST__:__NEXA_PORT__/v1
+      model: openai/Qwen3-4B-Instruct
+      api_base: http://__WIN_HOST__:__GENIE_PORT__/v1
       api_key: dummy
       timeout: 30
 
   - model_name: genie-npu
     litellm_params:
-      model: openai/llama3.1-8b
+      model: openai/Qwen3-4B-Instruct
       api_base: http://__WIN_HOST__:__GENIE_PORT__/v1
       api_key: dummy
       timeout: 30
 
-  # ─── Lokális CPU/GPU ────────────────────────────────────────────
+  # ─── Lokális CPU/GPU (Ollama) ──────────────────────────────────
   - model_name: ollama-qwen
     litellm_params:
       model: ollama_chat/qwen2.5:7b
@@ -68,11 +69,11 @@ model_list:
       timeout: 30
 
   # ─── Default route — ezt hívja a kliens ─────────────────────────
-  # Közvetlenül a Nexa NPU-ra mutat (jelenleg működő, ~2-3 sec response).
+  # Közvetlenül a GenieX NPU-ra mutat (Qwen3-4B, ~2-3 sec response).
   - model_name: default
     litellm_params:
-      model: openai/NexaAI/qwen3-4B-npu
-      api_base: http://__WIN_HOST__:__NEXA_PORT__/v1
+      model: openai/Qwen3-4B-Instruct
+      api_base: http://__WIN_HOST__:__GENIE_PORT__/v1
       api_key: dummy
       timeout: 30
 
@@ -81,9 +82,9 @@ router_settings:
   num_retries: 1
   timeout: 60
   fallbacks:
-    - default:        [nexa-local, ollama-qwen, groq-llama, gemini-flash, openrouter-fallback, genie-npu]
-    - nexa-local:     [ollama-qwen, groq-llama, gemini-flash, genie-npu]
-    - genie-npu:      [nexa-local, ollama-qwen, groq-llama, gemini-flash]
+    - default:        [geniex-local, ollama-qwen, groq-llama, gemini-flash, openrouter-fallback, genie-npu]
+    - geniex-local:   [ollama-qwen, groq-llama, gemini-flash, genie-npu]
+    - genie-npu:      [geniex-local, ollama-qwen, groq-llama, gemini-flash]
     - ollama-qwen:    [groq-llama, gemini-flash, openrouter-fallback]
     - groq-llama:     [gemini-flash, openrouter-fallback]
     - gemini-flash:   [groq-llama, openrouter-fallback]
@@ -95,4 +96,4 @@ litellm_settings:
   request_timeout: 60
 
 general_settings:
-  master_key: sk-local-vivo2
+  master_key: «redacted:sk-…»
